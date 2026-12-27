@@ -1,0 +1,58 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    match /users/{uid} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && request.auth.uid == uid;
+      allow delete: if false;
+
+      match /blocks/{blockedUid} {
+        allow read: if isSignedIn()
+          && (request.auth.uid == uid || request.auth.uid == blockedUid);
+        allow create, delete: if isSignedIn() && request.auth.uid == uid;
+      }
+    }
+
+    match /friendRequests/{pairId} {
+      allow read: if isSignedIn()
+        && request.auth.uid in resource.data.pairIds;
+      allow create: if isSignedIn()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.auth.uid in request.resource.data.pairIds
+        && request.resource.data.pairIds.size() == 2
+        && request.resource.data.status == 'pending';
+      allow update: if isSignedIn()
+        && request.auth.uid in resource.data.pairIds
+        && request.resource.data.status in ['accepted', 'declined'];
+      allow delete: if isSignedIn()
+        && request.auth.uid in resource.data.pairIds;
+    }
+
+    match /chats/{chatId} {
+      allow read: if isSignedIn()
+        && request.auth.uid in resource.data.memberIds;
+      allow create: if isSignedIn()
+        && request.auth.uid in request.resource.data.memberIds;
+      allow update: if isSignedIn()
+        && request.auth.uid in resource.data.memberIds;
+      allow delete: if isSignedIn()
+        && resource.data.createdBy == request.auth.uid;
+
+      match /messages/{msgId} {
+        allow read: if isSignedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds;
+        allow create: if isSignedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds
+          && request.resource.data.senderId == request.auth.uid;
+        allow update: if isSignedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.memberIds;
+        allow delete: if isSignedIn()
+          && resource.data.senderId == request.auth.uid;
+      }
+    }
+  }
+}
